@@ -183,12 +183,13 @@ public abstract class TestsBase {
             currentUrl = setupBaseUrl;
 
             String authType = setupProps.getProperty("authMethod");
-            if (authType.equalsIgnoreCase("OAUTH")) {
+            if ("OAUTH".equalsIgnoreCase(authType)) {
                 authMethod = AuthMethods.OAUTH;
-            } else if (authType.equalsIgnoreCase("FORM")) {
-                //                authMethod = AuthMethods.FORM;
-                //                formLogin(userId, pw);
-                throw new IllegalStateException("FORM login not supported any more");
+            } else if ("FORM".equalsIgnoreCase(authType)) {
+                authMethod = AuthMethods.FORM;
+                if (!formLogin(userId, pw)) {
+                    throw new IllegalStateException("FORM login failed for user: " + userId);
+                }
             }
 
             useThisServiceProvider = setupProps.getProperty("useThisServiceProvider");
@@ -651,25 +652,16 @@ public abstract class TestsBase {
         return creationShapeMap.get(creationFactoryUri);
     }
 
-    //    public static boolean formLogin(String userId, String pw) {
-    //        String formUri = setupProps.getProperty("formUri");
-    //        // Get cookies for forms login procedure (ie: get redirected to login
-    //        // page.
-    //        Response resp;
-    //        try {
-    //            resp = OSLCUtils.getResponseFromUrl(setupBaseUrl, setupBaseUrl, null, "*/*");
-    //            if (resp.getEntity() != null) {
-    //                resp.close();
-    //            }
-    //            // Post info to forms auth page
-    //            OSLCUtils.setupFormsAuth(formUri, userId, pw);
-    //        } catch (ClientProtocolException e) {
-    //            return false;
-    //        } catch (IOException e) {
-    //            return false;
-    //        }
-    //        return true;
-    //    }
+    public static boolean formLogin(String userId, String pw) {
+        String formUri = setupProps.getProperty("formUri");
+        try {
+            OSLCUtils.setupFormsAuth(setupBaseUrl, formUri, userId, pw);
+        } catch (IOException e) {
+            logger.error("FORM login failed", e);
+            return false;
+        }
+        return true;
+    }
 
     public static ArrayList<String> getServiceProviderURLsUsingJson(String inBaseURL)
             throws IOException, XPathException, ParserConfigurationException, SAXException, JSONException {
