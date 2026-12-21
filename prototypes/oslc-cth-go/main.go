@@ -104,6 +104,8 @@ func main() {
 		tolerablePath     string
 		trsURI            string
 		auth              string
+		jazzFormURL       string
+		cookie            string
 		timeoutSec        int
 		filters           multiFlag
 		sources           multiFlag
@@ -126,7 +128,9 @@ func main() {
 	flag.StringVar(&target, "t", "", "target server catalog URI (shorthand)")
 	flag.StringVar(&tolerablePath, "tolerable-failures", "", "path to a list of tests known to fail")
 	flag.StringVar(&trsURI, "trs", "", "optional OSLC TRS 2.0 endpoint URI")
-	flag.StringVar(&auth, "auth", "", "optional Basic Auth credentials (user:pass)")
+	flag.StringVar(&auth, "auth", "", "optional Basic/Form Auth credentials (user:pass)")
+	flag.StringVar(&jazzFormURL, "jazz-form-auth", "", "optional IBM Jazz j_security_check URL for form auth")
+	flag.StringVar(&cookie, "cookie", "", "optional raw Cookie header for authenticated requests")
 	flag.IntVar(&timeoutSec, "timeout", 10, "HTTP timeout in seconds")
 
 	flag.Usage = func() {
@@ -172,6 +176,9 @@ func main() {
 				user = p["userId"]
 				pass = p["pw"]
 			}
+			if jazzFormURL == "" && p["formUri"] != "" {
+				jazzFormURL = p["formUri"]
+			}
 		}
 	}
 
@@ -191,6 +198,8 @@ func main() {
 		TRSURI:        trsURI,
 		Username:      user,
 		Password:      pass,
+		JazzFormURL:   jazzFormURL,
+		Cookie:        cookie,
 		Timeout:       time.Duration(timeoutSec) * time.Second,
 		Filters:       filters,
 		Statuses:      statuses,

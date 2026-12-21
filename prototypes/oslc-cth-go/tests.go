@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"time"
 
@@ -25,6 +27,8 @@ type RunnerConfig struct {
 	TRSURI        string
 	Username      string
 	Password      string
+	JazzFormURL   string
+	Cookie        string
 	Timeout       time.Duration
 	Filters       []string
 	Statuses      []string
@@ -107,9 +111,45 @@ func (c RunnerConfig) shouldRun(d TestDef) bool {
 }
 
 type httpFetcher struct {
-	client   *http.Client
-	username string
-	password string
+	client      *http.Client
+	username    string
+	password    string
+	jazzFormURL string
+	cookie      string
+	jazzAuthed  bool
+}
+
+func newHTTPFetcher(cfg RunnerConfig) *httpFetcher {
+	jar, _ := cookiejar.New(nil)
+	return &httpFetcher{
+		client:      &http.Client{Timeout: cfg.Timeout, Jar: jar},
+		username:    cfg.Username,
+		password:    cfg.Password,
+		jazzFormURL: cfg.JazzFormURL,
+		cookie:      cfg.Cookie,
+	}
+}
+
+func (f *httpFetcher) doJazzFormLogin(ctx context.Context) error {
+	if f.jazzFormURL == "" || f.username == "" {
+		return nil
+	}
+	form := url.Values{}
+	form.Set("j_username", f.username)
+	form.Set("j_password", f.password)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.jazzFormURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.ReadAll(resp.Body)
+	f.jazzAuthed = true
+	return nil
 }
 
 type fetchResp struct {
@@ -120,30 +160,47 @@ type fetchResp struct {
 }
 
 func (f *httpFetcher) get(ctx context.Context, uri, accept string) (*fetchResp, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	doOnce := func() (*fetchResp, string, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		req.Header.Set("Accept", accept)
+		req.Header.Set("OSLC-Core-Version", "2.0")
+		if f.cookie != "" {
+			req.Header.Set("Cookie", f.cookie)
+		} else if f.jazzFormURL == "" && f.username != "" {
+			req.SetBasicAuth(f.username, f.password)
+		}
+		resp, err := f.client.Do(req)
+		if err != nil {
+			return nil, "", err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, "", err
+		}
+		return &fetchResp{
+			StatusCode:  resp.StatusCode,
+			ContentType: resp.Header.Get("Content-Type"),
+			Body:        body,
+			FinalURL:    resp.Request.URL.String(),
+		}, resp.Header.Get("X-com-ibm-team-repository-web-auth-msg"), nil
+	}
+
+	res, authMsg, err := doOnce()
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("OSLC-Core-Version", "2.0")
-	if f.username != "" {
-		req.SetBasicAuth(f.username, f.password)
+	if f.jazzFormURL != "" && (authMsg == "authrequired" || strings.Contains(res.FinalURL, "/authenticated/identity") || strings.Contains(res.FinalURL, "/oauth-authorize")) {
+		if err := f.doJazzFormLogin(ctx); err != nil {
+			return nil, err
+		}
+		res, _, err = doOnce()
+		return res, err
 	}
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	return &fetchResp{
-		StatusCode:  resp.StatusCode,
-		ContentType: resp.Header.Get("Content-Type"),
-		Body:        body,
-		FinalURL:    resp.Request.URL.String(),
-	}, nil
+	return res, nil
 }
 
 func parseRDF(ctx context.Context, body []byte, contentType, baseURI string) (*rdflibgo.Graph, error) {
@@ -217,11 +274,7 @@ func findDef(id string) TestDef {
 }
 
 func RunSuite(ctx context.Context, cfg RunnerConfig) []TestResult {
-	fetcher := &httpFetcher{
-		client:   &http.Client{Timeout: cfg.Timeout},
-		username: cfg.Username,
-		password: cfg.Password,
-	}
+	fetcher := newHTTPFetcher(cfg)
 
 	oslc := rdflibgo.NewNamespace(nsOSLC)
 	dcterms := rdflibgo.NewNamespace(nsDCTERMS)
