@@ -14,6 +14,9 @@
 package org.eclipse.lyo.testsuite.util;
 
 import jakarta.ws.rs.client.ClientBuilder;
+import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.core.Form;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -22,6 +25,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UnsupportedEncodingException;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.HashMap;
@@ -48,6 +52,9 @@ import org.apache.log4j.Logger;
 import org.eclipse.lyo.client.OslcClient;
 import org.eclipse.lyo.client.OslcClientFactory;
 import org.eclipse.lyo.testsuite.oslcv2.TestsBase;
+import org.glassfish.jersey.apache.connector.ApacheClientProperties;
+import org.glassfish.jersey.apache.connector.ApacheConnectorProvider;
+import org.glassfish.jersey.client.ClientConfig;
 import org.glassfish.jersey.client.authentication.HttpAuthenticationFeature;
 import org.junit.Assert;
 import org.w3c.dom.Document;
@@ -60,6 +67,18 @@ public class OSLCUtils {
     private static OslcClient oslcClient = null;
     private static final String JAZZ_AUTH_MESSAGE_HEADER = "X-com-ibm-team-repository-web-auth-msg";
     private static final String JAZZ_AUTH_FAILED = "authfailed";
+    private static final int MAX_AUTH_REDIRECTS = 10;
+
+    private static OslcClient createCookieEnabledOslcClient() {
+        ClientConfig clientConfig = new ClientConfig();
+        clientConfig.connectorProvider(new ApacheConnectorProvider());
+        clientConfig.property(ApacheClientProperties.DISABLE_COOKIES, false);
+
+        ClientBuilder clientBuilder = ClientBuilder.newBuilder().withConfig(clientConfig);
+        var builder = OslcClientFactory.oslcClientBuilder();
+        builder.setClientBuilder(clientBuilder);
+        return new OslcClient(clientBuilder);
+    }
 
     private static OslcClient getOslcClient(TestsBase.UserCredentials creds) {
         if (oslcClient == null) {
@@ -421,78 +440,131 @@ public class OSLCUtils {
     }
 
     public static void setupFormsAuth(String url, String username, String password) throws IOException {
-        // parse the old style of properties file baseUrl so users don't have to modify properties
-        // files
-        String[] tmpUrls = url.split("/authenticated");
-        if (tmpUrls != null && tmpUrls.length > 0) {
-            url = tmpUrls[0];
-        } // else assume (!) it is the style of URL we want - just scheme://hostname:port/context
-
-        OslcClient client = getOslcClient(null);
-
-        // Prepare request headers
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Accept", "*/*");
-        headers.put("X-Requested-With", "XMLHttpRequest");
-        headers.put("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
-        headers.put("OSLC-Core-Version", "2.0");
-
-        // First request to get authrequired
-        Response resp = client.getResource(url + "/auth/authrequired", headers);
-        int statusCode = resp.getStatus();
-        String location = getHeader(resp, "Location");
-        resp.readEntity(String.class);
-        followRedirects(client, statusCode, location);
-
-        // Second request to get identity
-        resp = client.getResource(url + "/authenticated/identity", headers);
-        statusCode = resp.getStatus();
-        location = getHeader(resp, "Location");
-        resp.readEntity(String.class);
-        followRedirects(client, statusCode, location);
-
-        // POST to j_security_check
-        String formData = "j_username=" + username + "&j_password=" + password;
-        resp = client.createResource(url + "/j_security_check", formData, "application/x-www-form-urlencoded", "*/*");
-        statusCode = resp.getStatus();
-
-        String jazzAuthMessage = getHeader(resp, JAZZ_AUTH_MESSAGE_HEADER);
-
-        if (jazzAuthMessage != null && jazzAuthMessage.equalsIgnoreCase(JAZZ_AUTH_FAILED)) {
-            resp.readEntity(String.class);
-            Assert.fail(
-                    "Could not login to Jazz server.  URL: " + url + " user: " + username + "password: " + password);
-        } else if (statusCode != 200 && statusCode != 302) {
-            resp.readEntity(String.class);
-            Assert.fail("Unknown error logging in to Jazz Server.  Status code: " + statusCode);
-        } else // success
-        {
-            location = getHeader(resp, "Location");
-            resp.readEntity(String.class);
-            followRedirects(client, statusCode, location);
-
-            // Final request to get initialization data
-            resp = client.getResource(
-                    url
-                            + "/service/com.ibm.team.repository.service.internal.webuiInitializer.IWebUIInitializerRestService/initializationData",
-                    headers);
-            statusCode = resp.getStatus();
-            location = getHeader(resp, "Location");
-            resp.readEntity(String.class);
-            followRedirects(client, statusCode, location);
-        }
-        resp.readEntity(String.class);
+        setupFormsAuth(null, url, username, password);
     }
 
-    private static void followRedirects(OslcClient client, int statusCode, String location) {
-        while ((statusCode == 302) && (location != null)) {
+    public static void setupFormsAuth(String baseUrl, String formUri, String username, String password)
+            throws IOException {
+        if (username == null || password == null) {
+            Assert.fail("FORM authentication requires non-null userId and pw properties.");
+        }
+
+        String jSecurityCheckUrl = resolveJSecurityCheckUrl(baseUrl, formUri);
+
+        // Rebuild the shared OslcClient with an Apache HttpClient connector and persistent cookie store,
+        // and without HTTP Basic auth so Jazz/JFS session cookies (JSESSIONID, LtpaToken2) are used.
+        oslcClient = createCookieEnabledOslcClient();
+
+        // Prime session cookies by hitting the target base URL (or auth-protected app) first so JFS/JEE
+        // establishes any initial JSESSIONID / JazzFormAuth cookies before posting to j_security_check.
+        if (baseUrl != null && !baseUrl.isBlank()) {
+            Response primeResp = oslcClient
+                    .getClient()
+                    .target(baseUrl)
+                    .request("*/*")
+                    .header("OSLC-Core-Version", "2.0")
+                    .get();
             try {
-                Response resp = client.getResource(location);
-                statusCode = resp.getStatus();
-                location = getHeader(resp, "Location");
-                resp.readEntity(String.class);
+                primeResp.readEntity(String.class);
+            } finally {
+                primeResp.close();
+            }
+        }
+
+        // POST credentials to j_security_check as application/x-www-form-urlencoded.
+        Form form = new Form();
+        form.param("j_username", username);
+        form.param("j_password", password);
+
+        Response resp = oslcClient
+                .getClient()
+                .target(jSecurityCheckUrl)
+                .request("*/*")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("OSLC-Core-Version", "2.0")
+                .post(Entity.entity(form, MediaType.APPLICATION_FORM_URLENCODED_TYPE));
+
+        int statusCode;
+        String jazzAuthMessage;
+        String location;
+        try {
+            statusCode = resp.getStatus();
+            jazzAuthMessage = getHeader(resp, JAZZ_AUTH_MESSAGE_HEADER);
+            location = getHeader(resp, "Location");
+            resp.readEntity(String.class);
+        } finally {
+            resp.close();
+        }
+
+        if ((jazzAuthMessage != null && jazzAuthMessage.equalsIgnoreCase(JAZZ_AUTH_FAILED))
+                || (location != null && location.toLowerCase().contains(JAZZ_AUTH_FAILED))) {
+            Assert.fail(
+                    "Could not login to Jazz server via FORM auth. URL: " + jSecurityCheckUrl + " user: " + username);
+        } else if (statusCode != 200 && statusCode != 302 && statusCode != 303) {
+            Assert.fail("Unknown error logging in to Jazz server via FORM auth. URL: " + jSecurityCheckUrl
+                    + " Status code: " + statusCode);
+        }
+
+        followRedirects(oslcClient, jSecurityCheckUrl, statusCode, location);
+    }
+
+    private static String resolveJSecurityCheckUrl(String baseUrl, String formUri) {
+        if (formUri != null && !formUri.isBlank()) {
+            String trimmed = formUri.trim();
+            if (trimmed.endsWith("/j_security_check") || trimmed.endsWith("j_security_check")) {
+                return trimmed;
+            }
+            if (trimmed.endsWith("/")) {
+                return trimmed + "j_security_check";
+            }
+            return trimmed + "/j_security_check";
+        }
+        if (baseUrl != null && !baseUrl.isBlank()) {
+            URI uri = URI.create(baseUrl.trim());
+            String path = uri.getPath();
+            String context = "";
+            if (path != null && path.length() > 1) {
+                int secondSlash = path.indexOf('/', 1);
+                context = secondSlash > 0 ? path.substring(0, secondSlash) : path;
+            }
+            String portPart = uri.getPort() > 0 ? ":" + uri.getPort() : "";
+            return uri.getScheme() + "://" + uri.getHost() + portPart + context + "/authenticated/j_security_check";
+        }
+        throw new IllegalArgumentException("FORM authentication requires either formUri or baseUri to be configured.");
+    }
+
+    private static void followRedirects(OslcClient client, String currentUrl, int statusCode, String location) {
+        int hops = 0;
+        String base = currentUrl;
+        while ((statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308)
+                && location != null
+                && !location.isBlank()
+                && hops < MAX_AUTH_REDIRECTS) {
+            hops++;
+            try {
+                String resolved = absoluteUrlFromRelative(base, location);
+                if (resolved.toLowerCase().contains(JAZZ_AUTH_FAILED)) {
+                    Assert.fail("Jazz FORM authentication failed (redirected to " + resolved + ")");
+                }
+                Response resp = client.getClient()
+                        .target(resolved)
+                        .request("*/*")
+                        .header("OSLC-Core-Version", "2.0")
+                        .get();
+                try {
+                    statusCode = resp.getStatus();
+                    String jazzAuthMessage = getHeader(resp, JAZZ_AUTH_MESSAGE_HEADER);
+                    if (jazzAuthMessage != null && jazzAuthMessage.equalsIgnoreCase(JAZZ_AUTH_FAILED)) {
+                        Assert.fail("Jazz FORM authentication failed during redirect to " + resolved);
+                    }
+                    location = getHeader(resp, "Location");
+                    resp.readEntity(String.class);
+                } finally {
+                    resp.close();
+                }
+                base = resolved;
             } catch (Exception e) {
-                Assert.fail(e.getMessage());
+                Assert.fail("Error following Jazz FORM auth redirect: " + e.getMessage());
             }
         }
     }
