@@ -53,11 +53,14 @@ type TestResult struct {
 	Duration    time.Duration
 }
 
+var Version = "dev"
+
 type SubjectInfo struct {
 	URI         string
 	Name        string
 	Description string
 	Homepage    string
+	Revision    string
 }
 
 func WriteEARLReport(ctx context.Context, w io.Writer, subject SubjectInfo, results []TestResult) error {
@@ -89,6 +92,12 @@ func WriteEARLReport(ctx context.Context, w io.Writer, subject SubjectInfo, resu
 	_ = g.Add(ctx, assertorURI, doap.Term("programming-language"), rdflibgo.NewLiteral("Go"))
 	_ = g.Add(ctx, assertorURI, doap.Term("homepage"), rdflibgo.NewURIRefUnsafe("https://github.com/eclipse-lyo/lyo.testsuite"))
 	_ = g.Add(ctx, assertorURI, foaf.Term("name"), rdflibgo.NewLiteral("Eclipse Lyo oslc-conform CLI"))
+	if Version != "" {
+		assertorVer := rdflibgo.NewBNode("assertor_version")
+		_ = g.Add(ctx, assertorURI, doap.Term("release"), assertorVer)
+		_ = g.Add(ctx, assertorVer, rdfType, doap.Term("Version"))
+		_ = g.Add(ctx, assertorVer, doap.Term("revision"), rdflibgo.NewLiteral(Version))
+	}
 
 	// Test Subject
 	subjURI := rdflibgo.NewURIRefUnsafe(subject.URI)
@@ -104,6 +113,12 @@ func WriteEARLReport(ctx context.Context, w io.Writer, subject SubjectInfo, resu
 		if hp, err := rdflibgo.NewURIRef(subject.Homepage); err == nil {
 			_ = g.Add(ctx, subjURI, doap.Term("homepage"), hp)
 		}
+	}
+	if subject.Revision != "" {
+		subjVer := rdflibgo.NewBNode("subject_version")
+		_ = g.Add(ctx, subjURI, doap.Term("release"), subjVer)
+		_ = g.Add(ctx, subjVer, rdfType, doap.Term("Version"))
+		_ = g.Add(ctx, subjVer, doap.Term("revision"), rdflibgo.NewLiteral(subject.Revision))
 	}
 
 	// Assertions

@@ -84,7 +84,7 @@ If using `oslc-conform`, also record `go version` (or `mise exec go@1.27.5 -- go
   --output "<OUTPUT_DIR>" `
   --ignore-failures
 ```
-Add `--trs "<TRS_URI>"` if TRS was discovered. Add `--auth "<user>:<pass>"` only if required (never paste credentials into reports). Verify `<OUTPUT_DIR>\report.ttl` is created.
+Add `--trs "<TRS_URI>"` if TRS was discovered. Add `--auth "<user>:<pass>"` only if required (never paste credentials into reports). Prefer `--output reports/<server-slug>` (gitignored). Verify `<OUTPUT_DIR>\report.ttl`, `<OUTPUT_DIR>\summary.json`, and `<OUTPUT_DIR>\report.html` are created.
 
 ### 4b. Legacy Java `lyo.testsuite` (Optional / Deeper Query & Fetch Coverage)
 Note: In PowerShell, always quote `-D` arguments containing dots.

@@ -44,10 +44,12 @@ func (c *OutcomeCounts) inc(o Outcome) {
 }
 
 type SolidSummary struct {
+	Subject      SubjectInfo                `json:"subject,omitempty"`
 	ResultDate   string                     `json:"resultDate"`
 	ElapsedTime  float64                    `json:"elapsedTime"`
 	MustFeatures OutcomeCounts              `json:"mustFeatures"`
 	Features     map[ReqLevel]OutcomeCounts `json:"features"`
+	Categories   map[string]OutcomeCounts   `json:"categories,omitempty"`
 }
 
 func loadProperties(path string) map[string]string {
@@ -106,6 +108,9 @@ func main() {
 		auth              string
 		jazzFormURL       string
 		cookie            string
+		subjectName       string
+		subjectRev        string
+		subjectHomepage   string
 		timeoutSec        int
 		filters           multiFlag
 		sources           multiFlag
@@ -131,6 +136,9 @@ func main() {
 	flag.StringVar(&auth, "auth", "", "optional Basic/Form Auth credentials (user:pass)")
 	flag.StringVar(&jazzFormURL, "jazz-form-auth", "", "optional IBM Jazz j_security_check URL for form auth")
 	flag.StringVar(&cookie, "cookie", "", "optional raw Cookie header for authenticated requests")
+	flag.StringVar(&subjectName, "subject-name", "", "optional human-readable name of the server under test")
+	flag.StringVar(&subjectRev, "subject-rev", "", "optional version or git commit revision of the server under test")
+	flag.StringVar(&subjectHomepage, "subject-homepage", "", "optional homepage or repository URL of the server under test")
 	flag.IntVar(&timeoutSec, "timeout", 10, "HTTP timeout in seconds")
 
 	flag.Usage = func() {
@@ -190,6 +198,15 @@ func main() {
 	if subjInfo.URI == "" {
 		subjInfo.URI = target
 	}
+	if subjectName != "" {
+		subjInfo.Name = subjectName
+	}
+	if subjectRev != "" {
+		subjInfo.Revision = subjectRev
+	}
+	if subjectHomepage != "" {
+		subjInfo.Homepage = subjectHomepage
+	}
 
 	ctx := context.Background()
 	start := time.Now()
@@ -211,9 +228,11 @@ func main() {
 	// Print human-readable table
 	tolerable := loadTolerable(tolerablePath)
 	summary := SolidSummary{
+		Subject:     subjInfo,
 		ResultDate:  time.Now().UTC().Format(time.RFC3339),
 		ElapsedTime: float64(elapsed.Milliseconds()),
 		Features:    map[ReqLevel]OutcomeCounts{},
+		Categories:  map[string]OutcomeCounts{},
 	}
 
 	mustFailed := 0
@@ -222,6 +241,9 @@ func main() {
 		c := summary.Features[r.Level]
 		c.inc(r.Outcome)
 		summary.Features[r.Level] = c
+		cat := summary.Categories[r.Category]
+		cat.inc(r.Outcome)
+		summary.Categories[r.Category] = cat
 		if r.Level == ReqMUST || r.Level == ReqMUSTNOT {
 			summary.MustFeatures.inc(r.Outcome)
 			if r.Outcome == OutcomeFailed && !tolerable[r.ID] {
@@ -252,6 +274,32 @@ func main() {
 		}
 		f.Close()
 		fmt.Printf("EARL Turtle report written to: %s\n", reportPath)
+
+		summaryPath := filepath.Join(outputDir, "summary.json")
+		prettyJSON, err := json.MarshalIndent(summary, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error marshaling summary JSON: %v\n", err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(summaryPath, append(prettyJSON, '\n'), 0o644); err != nil {
+			fmt.Fprintf(os.Stderr, "Error writing %s: %v\n", summaryPath, err)
+			os.Exit(1)
+		}
+		fmt.Printf("JSON summary written to:       %s\n", summaryPath)
+
+		htmlPath := filepath.Join(outputDir, "report.html")
+		hf, err := os.Create(htmlPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error creating %s: %v\n", htmlPath, err)
+			os.Exit(1)
+		}
+		if err := WriteHTMLReport(hf, subjInfo, summary, results); err != nil {
+			hf.Close()
+			fmt.Fprintf(os.Stderr, "Error writing HTML report: %v\n", err)
+			os.Exit(1)
+		}
+		hf.Close()
+		fmt.Printf("HTML report written to:        %s\n", htmlPath)
 	}
 
 	if mustFailed > 0 && !ignoreFailures {
