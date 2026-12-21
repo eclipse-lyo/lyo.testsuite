@@ -82,13 +82,13 @@ func WriteEARLReport(ctx context.Context, w io.Writer, subject SubjectInfo, resu
 	rdfType := rdflibgo.RDF.Type
 
 	// Assertor (this CLI harness)
-	assertorURI := rdflibgo.NewURIRefUnsafe("https://github.com/eclipse-lyo/lyo.testsuite#oslc-cth-go")
+	assertorURI := rdflibgo.NewURIRefUnsafe("https://github.com/eclipse-lyo/lyo.testsuite#oslc-conform")
 	_ = g.Add(ctx, assertorURI, rdfType, earl.Term("Assertor"))
 	_ = g.Add(ctx, assertorURI, rdfType, earl.Term("Software"))
-	_ = g.Add(ctx, assertorURI, doap.Term("name"), rdflibgo.NewLiteral("OSLC Conformance Test Harness (Go Prototype)"))
+	_ = g.Add(ctx, assertorURI, doap.Term("name"), rdflibgo.NewLiteral("OSLC Conformance Test Harness (oslc-conform)"))
 	_ = g.Add(ctx, assertorURI, doap.Term("programming-language"), rdflibgo.NewLiteral("Go"))
 	_ = g.Add(ctx, assertorURI, doap.Term("homepage"), rdflibgo.NewURIRefUnsafe("https://github.com/eclipse-lyo/lyo.testsuite"))
-	_ = g.Add(ctx, assertorURI, foaf.Term("name"), rdflibgo.NewLiteral("Eclipse Lyo OSLC Test CLI"))
+	_ = g.Add(ctx, assertorURI, foaf.Term("name"), rdflibgo.NewLiteral("Eclipse Lyo oslc-conform CLI"))
 
 	// Test Subject
 	subjURI := rdflibgo.NewURIRefUnsafe(subject.URI)

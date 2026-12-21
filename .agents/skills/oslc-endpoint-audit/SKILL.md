@@ -1,6 +1,6 @@
 ---
 name: oslc-endpoint-audit
-description: Discover, configure, test, and draft a prioritized OSLC conformance bug report for any OSLC server endpoint using the Go CLI (oslc-cth-go) and/or legacy Java lyo.testsuite. Use when asked to test an OSLC endpoint, audit OSLC compliance, or prepare an OSLC bug report with EARL output.
+description: Discover, configure, test, and draft a prioritized OSLC conformance bug report for any OSLC server endpoint using the Go CLI (oslc-conform) and/or legacy Java lyo.testsuite. Use when asked to test an OSLC endpoint, audit OSLC compliance, or prepare an OSLC bug report with EARL output.
 ---
 
 # OSLC Endpoint Audit & Bug Report Workflow
@@ -73,13 +73,13 @@ java -version
 mvn -version
 ```
 
-If using `oslc-cth-go`, also record `go version` (or `mise exec go@1.27.5 -- go version`).
+If using `oslc-conform`, also record `go version` (or `mise exec go@1.27.5 -- go version`).
 
 ## Step 4: Execute Test Suites
 
-### 4a. Go CLI (`oslc-cth-go`) — Fast + EARL Output
+### 4a. Go CLI (`oslc-conform`) — Fast + EARL Output
 ```powershell
-.\prototypes\oslc-cth-go\bin\oslc-cth-windows-amd64.exe `
+.\prototypes\oslc-conform\bin\oslc-conform-windows-amd64.exe `
   --target "<CATALOG_URI>" `
   --output "<OUTPUT_DIR>" `
   --ignore-failures

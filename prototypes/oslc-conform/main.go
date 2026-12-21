@@ -134,8 +134,8 @@ func main() {
 	flag.IntVar(&timeoutSec, "timeout", 10, "HTTP timeout in seconds")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: oslc-cth-go [options]\n")
-		fmt.Fprintf(os.Stderr, "OSLC Next-Generation Conformance Test CLI (Solid CTH-compatible flags + EARL Turtle output)\n\n")
+		fmt.Fprintf(os.Stderr, "usage: oslc-conform [options]\n")
+		fmt.Fprintf(os.Stderr, "OSLC Conformance Test CLI (Solid CTH-compatible flags + W3C EARL 1.0 Turtle output)\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -152,7 +152,7 @@ func main() {
 	subjInfo := SubjectInfo{
 		URI:         target,
 		Name:        "OSLC Server Under Test",
-		Description: "Evaluated by oslc-cth-go",
+		Description: "Evaluated by oslc-conform",
 	}
 	user, pass := "", ""
 	if auth != "" {

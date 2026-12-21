@@ -1,4 +1,4 @@
-module github.com/eclipse-lyo/lyo.testsuite/prototypes/oslc-cth-go
+module github.com/eclipse-lyo/lyo.testsuite/prototypes/oslc-conform
 
 go 1.26.0
 
